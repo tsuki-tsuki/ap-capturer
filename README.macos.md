@@ -88,9 +88,10 @@ It writes only the app/library and descriptor under NotProton's user plugin dire
 plus registration for this app. It does not edit game files, global plugin defaults,
 Steam shortcut options or network settings. Never run it with sudo.
 
-In NotProton's per-game plugin settings for your Azur Promilia JP shortcut, enable
-**Load local inventory capture plugin (<APP_ID>)**. Keep it disabled globally and for
-other shortcuts. Then launch the game **through that Steam/NotProton shortcut**.
+The generated plugin descriptor sets `apps = <APP_ID>`, so NotProton shows the plugin
+only for the matching Azur Promilia JP shortcut. Enable
+**Load local inventory capture plugin (<APP_ID>)** in that shortcut's plugin settings,
+then launch the game **through that Steam/NotProton shortcut**.
 A game started directly from CrossOver will not automatically load this plugin.
 Restart the game after replacing the library; an already-running game cannot reload it.
 
