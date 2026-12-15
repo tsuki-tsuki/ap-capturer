@@ -10,13 +10,57 @@ It uses ordinary ad-hoc signing; a paid Apple developer account is not required.
 Each build is scoped to one user's Azur Promilia JP Steam shortcut. No personal
 AppID, Wine prefix or game-installation path is included in the repository.
 
-1. Copy `plugin/target.example.json` to `plugin/target.local.json` (Git ignores it).
-2. Replace its synthetic values with the shortcut's numeric AppID, absolute native
-   Wine prefix, and absolute Windows path to `AzurPromiliaJP.exe`.
-3. Build and test:
+Run these commands from the repository root. Start with the tracked
+[sample configuration](plugin/target.example.json):
 
 ```sh
+cp plugin/target.example.json plugin/target.local.json
+open -e plugin/target.local.json
+```
+
+The sample contains fictional values:
+
+```json
+{
+  "appId": 424242,
+  "winePrefix": "/absolute/path/to/Steam/steamapps/compatdata/424242/pfx",
+  "gameImage": "Z:\\Games\\AzurPromilia\\AzurPromiliaJP.exe"
+}
+```
+
+Replace all three fields before building:
+
+| Field | What to enter |
+| --- | --- |
+| `appId` | The numeric AppID of your **Azur Promilia JP Steam shortcut**. Use the shortcut AppID, not a process PID or the larger encoded Steam GameID. |
+| `winePrefix` | The full macOS path to that shortcut's Wine prefix, ending in `pfx`. The usual location is `$HOME/Library/Application Support/Steam/steamapps/compatdata/<APP_ID>/pfx`; replace `$HOME` with your actual home directory in JSON. |
+| `gameImage` | The exact absolute **Windows path to the game** `AzurPromiliaJP.exe` as launched inside Wine. Do not use the launcher executable or a macOS path. |
+
+The Steam `compatdata` folder names provide candidate shortcut AppIDs; confirm the
+prefix belongs to Azur Promilia in your NotProton setup. A custom prefix location
+must use its actual path. The Windows drive/path must match your Wine drive mapping;
+for example, Wine's usual `Z:` mapping exposes native absolute paths. In JSON, write
+each Windows backslash as `\\` as shown above. Paths containing spaces are fine.
+The configuration does **not** expand `$HOME`, `~` or other environment variables.
+The current game-image identity check supports ASCII Windows paths only.
+
+`plugin/target.local.json` is ignored by Git. Do not commit it or share a configured
+binary as a generic release: the compiled capture scope contains its target paths.
+If you move the game, change its prefix or recreate its shortcut, update the config,
+rebuild and reinstall.
+
+Install the Rust targets if your toolchain does not already have them, then build:
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
 plugin/build.sh
+```
+
+The generated package is `dist/notproton-local/`, containing `AP Capture.app`,
+`ap-capture.dylib` and the per-shortcut plugin descriptor. To run the optional fixture
+checks before installing:
+
+```sh
 plugin/test.sh
 plugin/test-control.sh
 ```
@@ -44,9 +88,11 @@ It writes only the app/library and descriptor under NotProton's user plugin dire
 plus registration for this app. It does not edit game files, global plugin defaults,
 Steam shortcut options or network settings. Never run it with sudo.
 
-Enable **Load local inventory capture plugin** only in the configured Azur Promilia
-shortcut's per-game NotProton plugin settings. Restart the game after replacing the
-library; an already-running game cannot reload it.
+In NotProton's per-game plugin settings for your Azur Promilia JP shortcut, enable
+**Load local inventory capture plugin (<APP_ID>)**. Keep it disabled globally and for
+other shortcuts. Then launch the game **through that Steam/NotProton shortcut**.
+A game started directly from CrossOver will not automatically load this plugin.
+Restart the game after replacing the library; an already-running game cannot reload it.
 
 1. Open the game and return to the title screen.
 2. Click **Start listener** in AP Capture; the matching game is discovered automatically.
@@ -58,6 +104,20 @@ library; an already-running game cannot reload it.
 The upstream JSON schema and coverage qualifications are preserved. Stop clears
 plugin inventory and closes the relayed connection; reconnect before a new capture.
 If the game retains that socket at the title screen, restart it before capturing again.
+
+## Troubleshooting
+
+- **Build cannot find `plugin/target.local.json`:** copy the sample and fill in your
+  local values first. Do not build with the fictional sample values unchanged.
+- **Start listener cannot find the game:** enable the plugin on the configured
+  shortcut, launch through Steam/NotProton, and let the actual game process open.
+  The launcher alone is intentionally excluded. Check the AppID, prefix and Windows
+  game path in your config; rebuild/reinstall after correcting them.
+- **No Kibos arrive:** start listening at the title screen, then log in and enter the
+  world. Allow a few minutes for building workers. If capture was stopped or a lease
+  expired, reconnect or restart the game before starting another capture.
+- **JSON buttons are disabled:** no inventory has arrived yet. Follow the login
+  sequence above; a running listener alone does not imply Kibo data was received.
 
 ## Capture restrictions
 

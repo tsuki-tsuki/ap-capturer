@@ -14,7 +14,17 @@ server sends at login.
 
 ## Native macOS (experimental)
 
-This fork includes a native Apple Silicon target using the shared Rust engine and a local, app-ID-restricted NotProton plugin backend requiring no paid developer account. See [README.macos.md](README.macos.md) for build instructions, privacy boundaries, signing requirements, and current validation limits.
+Use the native **AP Capture.app** with this fork's NotProton plugin backend; no paid
+Apple developer account is needed. It supports the upstream-style Kibo count,
+building-worker status, **Copy JSON** and **Export JSON** workflow.
+
+See the [macOS setup and usage guide](README.macos.md) for prerequisites, configuration,
+building, installation and capture steps. Copy the
+[sample target configuration](plugin/target.example.json) to the Git-ignored
+`plugin/target.local.json` and replace its fictional values with your Azur Promilia
+JP shortcut AppID, Wine prefix and Windows game path before building.
+
+The Windows ZIP and WinDivert/UAC instructions below apply to Windows only.
 
 # Usage
 
