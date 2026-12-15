@@ -1,14 +1,20 @@
 use std::{
     collections::{HashMap, VecDeque},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+#[cfg(windows)]
+use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context, Result, anyhow, bail};
+#[cfg(windows)]
+use anyhow::Context;
+use anyhow::{Result, anyhow, bail};
 use rand_core::OsRng;
 use serde_json::Number;
 use x25519_dalek::{PublicKey, StaticSecret};
@@ -25,8 +31,11 @@ use super::{
     kcp,
     packet::{self, GAME_PORT},
     session::{self, GcmFrame},
-    windivert::{Address, WinDivert},
+    transport::Address,
 };
+
+#[cfg(windows)]
+use super::windivert::WinDivert;
 
 const MSG_ENTER: u16 = 0x1389;
 const MSG_ENTER_RESP: u16 = 0x1396;
@@ -197,11 +206,16 @@ impl State {
         let _ = writeln!(dump, "{line}").and_then(|()| dump.flush());
     }
 
+    #[cfg(any(windows, test))]
     fn new() -> Self {
+        Self::with_dump(true)
+    }
+
+    fn with_dump(allow_dump: bool) -> Self {
         let secret = StaticSecret::random_from_rng(OsRng);
         let public = PublicKey::from(&secret);
         Self {
-            dump: open_dump(),
+            dump: if allow_dump { open_dump() } else { None },
             secret,
             public,
             client_pub: None,
@@ -386,6 +400,7 @@ struct RawPacket {
     held_since: Instant,
 }
 
+#[cfg(windows)]
 const MAX_HOLD: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
@@ -775,6 +790,7 @@ fn report_degraded(reason: &str) {
 }
 
 impl Collector {
+    #[cfg(any(windows, test))]
     pub fn new() -> Self {
         Self {
             state: State::new(),
@@ -811,6 +827,40 @@ impl Collector {
             }
         }
         Ok(())
+    }
+
+    pub fn private_session() -> Self {
+        Self {
+            state: State::with_dump(false),
+            packets: HashMap::new(),
+            convs: HashMap::new(),
+            next_packet: 0,
+        }
+    }
+
+    pub fn buffered_bytes(&self) -> usize {
+        self.packets.values().map(|p| p.raw.len()).sum::<usize>()
+            + self
+                .convs
+                .values()
+                .map(|c| {
+                    c.buffer.len()
+                        + c.waiting.values().map(|s| s.data.len()).sum::<usize>()
+                        + c.originals.values().map(Vec::len).sum::<usize>()
+                        + c.provenances
+                            .iter()
+                            .map(|p| p.original.len() + p.output.len())
+                            .sum::<usize>()
+                        + c.cache
+                            .values()
+                            .map(|v| v.original.len() + v.output.len())
+                            .sum::<usize>()
+                })
+                .sum::<usize>()
+    }
+
+    pub fn conversation_count(&self) -> usize {
+        self.convs.len()
     }
 
     pub fn snapshot(&self) -> Export {
@@ -933,6 +983,7 @@ impl Collector {
     }
 }
 
+#[cfg(windows)]
 pub fn run(stop: Arc<AtomicBool>, mut publish: impl FnMut(Export) -> Result<()>) -> Result<()> {
     let divert = Arc::new(WinDivert::open().context("opening WinDivert on UDP 32001")?);
     let collector = Arc::new(Mutex::new(Collector::new()));
@@ -972,6 +1023,7 @@ pub fn run(stop: Arc<AtomicBool>, mut publish: impl FnMut(Export) -> Result<()>)
     result
 }
 
+#[cfg(windows)]
 fn run_loop(
     divert: &WinDivert,
     stop: &AtomicBool,
@@ -1016,6 +1068,7 @@ pub fn game_port() -> u16 {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     static LIVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
@@ -1489,6 +1542,90 @@ mod tests {
     }
 
     #[test]
+    fn datagram_handshake_and_gcm_relay_end_to_end() {
+        use x25519_dalek::{PublicKey, StaticSecret};
+
+        let client_secret = StaticSecret::from(std::array::from_fn(|i| (i + 100) as u8));
+        let server_secret = StaticSecret::from(std::array::from_fn(|i| (i + 140) as u8));
+        let client_public = PublicKey::from(&client_secret);
+        let server_public = PublicKey::from(&server_secret);
+
+        let mut collector = crate::listener::datagram::DatagramEngine::new();
+        let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let sink = std::rc::Rc::clone(&sent);
+        let mut send = move |c2s: bool, payload: &[u8]| {
+            sink.borrow_mut()
+                .push(crate::listener::datagram::test_envelope(c2s, payload));
+            Ok(())
+        };
+
+        let enter = weak_frame(MSG_ENTER, 0, &field_bytes(43, client_public.as_bytes()));
+        collector
+            .push(true, &packet_for_dir(true, &enter, 0)[28..], &mut send)
+            .unwrap();
+        let patched_enter = extract_frame(&sent.borrow_mut().pop().expect("enter output"), true);
+        let plain_enter = weak_xor(&patched_enter);
+        let (offset, length) = find_pb_field(&plain_enter[25..], 43).unwrap();
+        assert_eq!(length, 32);
+        let mut collector_public = [0u8; 32];
+        collector_public.copy_from_slice(&plain_enter[25 + offset..25 + offset + 32]);
+        let collector_public = PublicKey::from(collector_public);
+
+        let enter_response =
+            weak_frame(MSG_ENTER_RESP, 0, &field_bytes(7, server_public.as_bytes()));
+        collector
+            .push(
+                false,
+                &packet_for_dir(false, &enter_response, 0)[28..],
+                &mut send,
+            )
+            .unwrap();
+        let patched_response =
+            extract_frame(&sent.borrow_mut().pop().expect("response output"), false);
+        let plain_response = weak_xor(&patched_response);
+        let (offset, length) = find_pb_field(&plain_response[25..], 7).unwrap();
+        assert_eq!(length, 32);
+        assert_eq!(
+            &plain_response[25 + offset..25 + offset + 32],
+            collector_public.as_bytes()
+        );
+
+        let shared_cli = client_secret.diffie_hellman(&collector_public).to_bytes();
+        let shared_srv = server_secret.diffie_hellman(&collector_public).to_bytes();
+        let keys = session::derive(
+            &shared_cli,
+            &shared_srv,
+            collector_public.as_bytes(),
+            client_public.as_bytes(),
+            server_public.as_bytes(),
+        );
+
+        let body = sample_body();
+        let mut header = vec![0u8; 25];
+        header[..4].copy_from_slice(&((25 + 8 + body.len() + 16) as u32).to_be_bytes());
+        header[4] = 4;
+        header[5..7].copy_from_slice(&MSG_PET_INFO_SYNC.to_be_bytes());
+        let header: [u8; 25] = header.try_into().unwrap();
+        let encrypted = session::encrypt(&keys.srv.s2c, &header, 1, &body).unwrap();
+        sent.borrow_mut().clear();
+        collector
+            .push(
+                false,
+                &packet_for_dir(false, &encrypted, 1)[28..],
+                &mut send,
+            )
+            .unwrap();
+        let forwarded = extract_frame(&sent.borrow_mut().pop().expect("relayed 6517"), false);
+        let frame = GcmFrame::split(&forwarded).unwrap();
+        assert_eq!(session::decrypt(&keys.cli.s2c, &frame).unwrap(), body);
+        assert!(collector.take_dirty());
+        let export = collector.snapshot();
+        assert_eq!(export.promilia.pet_individuals.len(), 1);
+        assert_eq!(export.promilia.pet_individuals[0].pet.config_id, 500098);
+    }
+
+    #[cfg(windows)]
+    #[test]
     #[ignore = "requires an elevated process, WinDivert, and a local UDP port"]
     fn live_captures_local_udp_6517() {
         let _guard = LIVE_LOCK.lock().unwrap();
@@ -1527,6 +1664,7 @@ mod tests {
         worker.join().unwrap().unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore = "requires an elevated process, WinDivert, and local UDP ports"]
     fn live_patches_c2s_enter_request() {
@@ -1580,6 +1718,7 @@ mod tests {
         worker.join().unwrap().unwrap();
     }
 
+    #[cfg(windows)]
     fn kcp_payload(payload: &[u8], sn: u32) -> Vec<u8> {
         let mut kcp = vec![0u8; 24 + payload.len()];
         kcp[..4].copy_from_slice(&7u32.to_le_bytes());

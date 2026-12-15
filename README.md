@@ -12,6 +12,10 @@ It does not touch the game process or its files. While it runs, it relays the
 game's UDP 32001 connection through WinDivert and decrypts the bag updates the
 server sends at login.
 
+## Native macOS (experimental)
+
+This fork includes a native Apple Silicon target using the shared Rust engine and a local, app-ID-restricted NotProton plugin backend requiring no paid developer account. See [README.macos.md](README.macos.md) for build instructions, privacy boundaries, signing requirements, and current validation limits.
+
 # Usage
 
 - Get `AP-Capture-win64.zip` and extract it to a folder of your choice. Keep

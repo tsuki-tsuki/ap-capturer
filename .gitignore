@@ -5,3 +5,8 @@
 /kibo*.json
 /frames*.jsonl
 /listen.log
+
+# Local target configuration and Python caches.
+/plugin/target.local.json
+__pycache__/
+*.pyc

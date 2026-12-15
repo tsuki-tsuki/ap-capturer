@@ -1,0 +1,12 @@
+[NOTPROTON_AZUR_PROMILIA_LOCAL_CAPTURE]
+name = Azur Promilia Local Inventory Capture
+group = Azur Promilia (JP) · Local Only
+label = Load local inventory capture plugin (@APP_ID@)
+description = Local-only plugin for this Azur Promilia shortcut. Start listener automatically finds this game and pins its IPv4 UDP 32001 connection.
+apps = @APP_ID@
+present = AZUPRO_JP_Gamelauncher.exe
+inject = 1
+requires = Library/Application Support/notproton/plugins/ap-capture/ap-capture.dylib
+env = AP_CAPTURE_LOCAL_PLUGIN=1
+compatible_with = *
+on = 1
