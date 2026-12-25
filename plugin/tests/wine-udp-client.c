@@ -1,0 +1,3 @@
+#include <winsock2.h>
+#include <stdio.h>
+int main(int argc,char **argv){WSADATA w;WSAStartup(MAKEWORD(2,2),&w);SOCKET s=socket(AF_INET,SOCK_DGRAM,0);u_long nonblock=1;ioctlsocket(s,FIONBIO,&nonblock);struct sockaddr_in a={0};a.sin_family=AF_INET;a.sin_port=htons(32001);a.sin_addr.s_addr=inet_addr(argc==2?argv[1]:"127.0.0.1");if(connect(s,(void*)&a,sizeof(a)))return 2;puts("READY");fflush(stdout);Sleep(6000);for(int i=0;i<8;i++){int n=send(s,"hello",5,0);printf("SEND %d error %d\n",n,WSAGetLastError());fflush(stdout);Sleep(100);char b[32];n=recv(s,b,sizeof(b),0);printf("RECV %d error %d\n",n,WSAGetLastError());fflush(stdout);Sleep(500);}closesocket(s);return 0;}

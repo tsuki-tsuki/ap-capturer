@@ -9,7 +9,6 @@ use anyhow::{Context, Result, anyhow, bail};
 use libloading::Library;
 
 const LAYER_NETWORK: c_int = 0;
-const ADDRESS_SIZE: usize = 80;
 pub const DEFAULT_FILTER: &str = "udp and (udp.DstPort == 32001 or udp.SrcPort == 32001)";
 
 type Handle = *mut c_void;
@@ -21,15 +20,7 @@ type CloseFn = unsafe extern "system" fn(Handle) -> i32;
 type ShutdownFn = unsafe extern "system" fn(Handle, c_int) -> i32;
 type ChecksumsFn = unsafe extern "system" fn(*mut c_void, u32, *mut Address, u64) -> u32;
 
-#[repr(C, align(8))]
-#[derive(Clone, Copy)]
-pub struct Address(pub [u8; ADDRESS_SIZE]);
-
-impl Default for Address {
-    fn default() -> Self {
-        Self([0; ADDRESS_SIZE])
-    }
-}
+pub use super::transport::Address;
 
 pub struct WinDivert {
     _lib: Library,

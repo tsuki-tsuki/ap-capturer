@@ -12,6 +12,20 @@ It does not touch the game process or its files. While it runs, it relays the
 game's UDP 32001 connection through WinDivert and decrypts the bag updates the
 server sends at login.
 
+## Native macOS (experimental)
+
+Use the native **AP Capture.app** with this fork's NotProton plugin backend; no paid
+Apple developer account is needed. It supports the upstream-style Kibo count,
+building-worker status, **Copy JSON** and **Export JSON** workflow.
+
+See the [macOS setup and usage guide](README.macos.md) for prerequisites, configuration,
+building, installation and capture steps. Copy the
+[sample target configuration](plugin/target.example.json) to the Git-ignored
+`plugin/target.local.json` and replace its fictional values with your Azur Promilia
+JP shortcut AppID, Wine prefix and Windows game path before building.
+
+The Windows ZIP and WinDivert/UAC instructions below apply to Windows only.
+
 # Usage
 
 - Get `AP-Capture-win64.zip` and extract it to a folder of your choice. Keep
